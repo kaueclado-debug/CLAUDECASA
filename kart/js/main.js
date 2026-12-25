@@ -3,10 +3,12 @@
   const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('gl'), antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   let W = 0, H = 0;
+  let redraw = true; // força um quadro mesmo com o jogo parado (ex.: a janela mudou de tamanho)
   function resize() {
     W = window.innerWidth; H = window.innerHeight;
     renderer.setSize(W, H, false);
     HUD.resize(W, H);
+    redraw = true;
   }
   window.addEventListener('resize', resize);
   resize();
@@ -351,6 +353,8 @@
   // ---------- loop ----------
   let last = performance.now();
   let started = false;
+  let demoLast = 0, wasPaused = false;
+  const DEMO_STEP = 30; // ms: a corrida de fundo dos menus roda a ~30 fps
   function frame(now) {
     const dt = Math.min(1 / 30, (now - last) / 1000);
     last = now;
@@ -360,13 +364,24 @@
     if (App.race && !App.screen) {
       for (const k of App.race.humans) if (!k.autopilot && Input.pressed(k.human.dev, 'pause')) { openPause(); break; }
     }
-    if (r && !(App.race && App.paused)) r.update(dt);
+    const paused = !!(App.race && App.paused);
+    if (paused !== wasPaused) { wasPaused = paused; redraw = true; }
+    // na pausa a imagem não muda; no menu a corrida de fundo só precisa da metade dos quadros
+    const isDemo = !App.race && !!App.demo;
+    let step = !paused, stepDt = dt;
+    if (isDemo) {
+      step = now - demoLast >= DEMO_STEP;
+      if (step) { stepDt = Math.min(1 / 30, (now - demoLast) / 1000); demoLast = now; }
+    }
+    if (r && step) r.update(stepDt);
     if (App.race && App.race.done && App.screen !== 'results' && !App.resultsShown) { App.resultsShown = true; showResults(); }
     if (App.race && !App.race.done) App.resultsShown = false;
     if (App.demo && App.demo.restartDemo) startDemo();
-    if (r) {
-      const views = r.render(renderer, W, H);
-      HUD.draw(r, views, W, H, r.time);
+    const cur = App.race || App.demo; // startDemo() acima pode ter trocado a corrida
+    if (cur && (step || redraw)) {
+      redraw = false;
+      const views = cur.render(renderer, W, H);
+      HUD.draw(cur, views, W, H, cur.time);
     }
     if (!started) { started = true; document.body.classList.add('ready'); }
     requestAnimationFrame(frame);
