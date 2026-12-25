@@ -20,6 +20,13 @@ Site estático na Vercel, sem etapa de build e sem dependências para instalar.
 
 ## Economize CPU nos testes
 
+Se existirem, use primeiro estas ferramentas, em vez de escrever um teste novo com esperas fixas:
+
+- `python3 ferramentas/testar.py` testa a casa e o kart em cerca de 15 s e compara versões com `--comparar`.
+- `sh ferramentas/esperar-deploy.sh` espera o deploy e mostra o link.
+
+Nunca use `sleep` com tempo "por garantia": espere pela condição. Só medição de desempenho precisa do relógio real.
+
 Sem placa de vídeo, o navegador desenha o 3D na CPU e **uma única página aberta ocupa um núcleo inteiro**.
 
 - Teste uma página 3D por vez e feche o navegador ao terminar.
