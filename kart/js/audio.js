@@ -66,6 +66,8 @@ const Sound = (() => {
     finalLap: () => { [659, 784, 988, 1318].forEach((f, i) => tone(f, 0.14, 'square', 0.16, null, i * 0.1)); },
     finish: () => { [523, 523, 523, 698, 880, 1046].forEach((f, i) => tone(f, i === 5 ? 0.6 : 0.12, 'square', 0.18, null, [0, 0.12, 0.24, 0.36, 0.6, 0.84][i])); },
     wall: () => noise(0.15, 0.15, 400),
+    coin: () => { tone(988, 0.06, 'square', 0.1); tone(1319, 0.16, 'square', 0.1, null, 0.06); },
+    record: () => { [784, 988, 1175, 1568].forEach((f, i) => tone(f, 0.16, 'square', 0.15, null, i * 0.08)); },
   };
 
   function play(name, arg) { if (sfx[name]) sfx[name](arg); }
@@ -153,8 +155,11 @@ const Sound = (() => {
   function setSfx(on) { sfxOn = on; if (sfxGain) sfxGain.gain.value = on ? 1 : 0; }
   function setMusic(on) { musicOn = on; if (musicGain) musicGain.gain.value = on ? 0.22 : 0; }
 
+  // Tela bloqueada ou outra aba: silencia tudo.
+  function sleep(on) { if (ctx) { if (on) ctx.suspend(); else ctx.resume(); } }
+
   return {
-    init, play, setEngines, engine, stopEngines, playMusic, stopMusic, setSfx, setMusic,
+    sleep, init, play, setEngines, engine, stopEngines, playMusic, stopMusic, setSfx, setMusic,
     get sfxOn() { return sfxOn; }, get musicOn() { return musicOn; },
   };
 })();

@@ -17,6 +17,8 @@ const COL = {
   yellow: new THREE.Color(0xffe14d), smoke: new THREE.Color(0x5a5a5a), ink: new THREE.Color(0x221133),
 };
 const DRIFT_LEVELS = [1.0, 2.1, 3.3];
+const MAX_COINS = 10, COIN_SPEED = 0.006; // cada moeda dá +0,6% de velocidade máxima
+const DRAFT_TIME = 1.1;                    // segundos no vácuo até soltar o turbo
 
 class Kart {
   constructor(race, racerIndex, human) {
@@ -33,6 +35,7 @@ class Kart {
     this.drift = { active: false, dir: 0, charge: 0, held: false, pressT: 0 };
     this.ctrl = { steer: 0, accel: 0, brake: 0, drift: false, item: false, look: false };
     this.finished = false; this.finishTime = 0; this.place = 0; this.rank = 0;
+    this.coins = 0; this.draft = 0; this.shake = 0; this.lapStart = 0; this.bestLap = Infinity; this.newRecord = false;
     this.lap = 0; this.wrongT = 0; this.msg = ''; this.msgT = 0; this.offroad = false;
     this.rev = 0; this.spinAngle = 0; this.visSteer = 0; this.autopilot = !human;
     this.ai = {
@@ -63,6 +66,7 @@ class Race {
     this.scene = new THREE.Scene();
     this.track = Tracks.build(cfg.track, this.scene);
     this.particles = new Particles(this.scene);
+    this.buildCoins();
     this.time = 0; this.cdT = 0; this.state = 'countdown';
     this.objects = []; this.effects = [];
     this.finishCount = 0; this.endT = 0; this.done = false; this.flash = 0;
@@ -90,6 +94,72 @@ class Race {
     this.demoState = { target: 0, t: 0, pos: new V3(), heading: 0 };
     this.updateRanks();
     if (!cfg.demo) { Sound.setEngines(this.humans.length); Sound.playMusic(cfg.track); }
+  }
+
+  // ---------- moedas ----------
+  buildCoins() {
+    const tr = this.track, GROUPS = 9, PER = 4;
+    const avoid = tr.boxRows.map((r) => r.idx).concat(tr.pads.map((p) => p.idx), 0);
+    const gap = (a, b) => { const d = Math.abs(a - b); return Math.min(d, tr.N - d) * tr.spacing; };
+    this.coinSpots = [];
+    for (let j = 0; j < GROUPS; j++) {
+      const start = Math.floor(((j + 0.5) / GROUPS) * tr.N);
+      const lat = [-5, 0, 5][j % 3];
+      for (let n = 0; n < PER; n++) {
+        const i = (start + Math.round((n * 4.5) / tr.spacing)) % tr.N;
+        if (avoid.some((a) => gap(a, i) < 9)) continue;
+        const pos = tr.P[i].clone().addScaledVector(tr.L[i], lat);
+        pos.y += 1;
+        this.coinSpots.push({ idx: i, pos, timer: 0 });
+      }
+    }
+    const geo = new THREE.CylinderGeometry(0.62, 0.62, 0.14, 14).rotateX(Math.PI / 2);
+    this.coinMesh = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: 0xffd23d, emissive: 0x7a5200 }), this.coinSpots.length);
+    this.coinDummy = new THREE.Object3D();
+    tr.group.add(this.coinMesh); // Tracks.dispose limpa junto com a pista
+  }
+  updateCoins(dt) {
+    const N = this.track.N, d = this.coinDummy;
+    this.coinSpots.forEach((c, i) => {
+      if (c.timer > 0) c.timer -= dt;
+      const on = c.timer <= 0;
+      if (on && this.state === 'race') {
+        for (const k of this.karts) {
+          const di = Math.abs(k.idx - c.idx);
+          if (Math.min(di, N - di) > 4) continue;
+          const dx = k.pos.x - c.pos.x, dz = k.pos.z - c.pos.z;
+          if (dx * dx + dz * dz > 3.4 || Math.abs(k.pos.y + 1 - c.pos.y) > 2) continue;
+          c.timer = 6;
+          k.coins = Math.min(MAX_COINS, k.coins + 1);
+          if (k.human) { Sound.play('coin'); for (let n = 0; n < 6; n++) this.particles.emit(c.pos.x, c.pos.y, c.pos.z, (Math.random() - 0.5) * 6, 2 + Math.random() * 4, (Math.random() - 0.5) * 6, COL.yellow, 0.35, 12); }
+          break;
+        }
+      }
+      d.position.copy(c.pos);
+      d.rotation.y = this.time * 3 + i * 0.4;
+      d.scale.setScalar(on ? 1 : 0.0001);
+      d.updateMatrix();
+      this.coinMesh.setMatrixAt(i, d.matrix);
+    });
+    this.coinMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  // ---------- vácuo ----------
+  // Só jogadores: com 11 bots em pelotão, eles viveriam no turbo.
+  updateDraft(k, dt, fwd) {
+    let behind = false;
+    if (k.human && !k.autopilot && !k.disabled && k.boost <= 0 && !k.drift.active && k.speed > 18) {
+      for (const o of this.karts) {
+        if (o === k || o.speed < 15) continue;
+        const dx = o.pos.x - k.pos.x, dz = o.pos.z - k.pos.z, d = Math.hypot(dx, dz);
+        if (d > 3 && d < 15 && Math.abs(o.pos.y - k.pos.y) < 2 && (dx * fwd.x + dz * fwd.z) / d > 0.97) { behind = true; break; }
+      }
+    }
+    k.draft = behind ? k.draft + dt : Math.max(0, k.draft - dt * 2);
+    if (k.draft >= DRAFT_TIME) {
+      k.draft = 0; k.boost = Math.max(k.boost, 0.9);
+      k.say('VÁCUO!', 0.9); Sound.play('mini', 2);
+    }
   }
 
   placeOnGrid(k, slot) {
@@ -156,6 +226,7 @@ class Race {
     this.kartCollisions();
     this.updateObjects(dt);
     this.updateBoxes(dt);
+    this.updateCoins(dt);
     this.updateRanks();
     for (const k of this.karts) this.syncKart(k, dt);
     this.particles.update(dt);
@@ -277,7 +348,7 @@ class Race {
   // ---------- física ----------
   stepKart(k, dt) {
     const tr = this.track, th = tr.theme, c = k.ctrl;
-    for (const t of ['boost', 'star', 'shrink', 'spin', 'launch', 'invuln', 'ink', 'squish', 'msgT']) if (k[t] > 0) k[t] = Math.max(0, k[t] - dt);
+    for (const t of ['boost', 'star', 'shrink', 'spin', 'launch', 'invuln', 'ink', 'squish', 'msgT', 'shake']) if (k[t] > 0) k[t] = Math.max(0, k[t] - dt);
     if (k.roulette > 0) {
       const before = k.roulette;
       k.roulette -= dt;
@@ -293,6 +364,7 @@ class Race {
     const fwd = k.forward;
     let maxS = BASE_SPEED * this.diff.speed;
     if (!k.human || k.autopilot) maxS *= k.ai.skill * k.ai.rubber;
+    maxS *= 1 + k.coins * COIN_SPEED;
     if (k.shrink > 0) maxS *= 0.72;
     k.offroad = Math.abs(k.lat) > tr.W + 1.3;
     if (k.offroad && k.boost <= 0 && k.star <= 0) maxS *= th.offMult;
@@ -392,16 +464,20 @@ class Race {
     // voltas
     const lap = Math.floor(k.progress / tr.N) + 1;
     if (lap > k.lap && !k.finished) {
+      const first = k.lap === 0;
       k.lap = lap;
+      if (!first) this.lapDone(k);
       if (lap > this.laps) this.finishKart(k);
       else if (k.human && lap > 1) {
         if (lap === this.laps) { k.say('VOLTA FINAL!', 2); Sound.play('finalLap'); }
-        else { k.say('VOLTA ' + lap, 1.5); Sound.play('lap'); }
+        else { k.say(k.newLap ? 'RECORDE DE VOLTA!' : 'VOLTA ' + lap, 1.5); Sound.play(k.newLap ? 'record' : 'lap'); }
       }
     }
     // contramão
     const T = tr.T[k.idx];
     if (k.human && !k.finished && (fwd.x * T.x + fwd.z * T.z) < -0.4 && Math.abs(k.speed) > 2) k.wrongT += dt; else k.wrongT = 0;
+
+    this.updateDraft(k, dt, fwd);
 
     // partículas
     this.kartParticles(k, dt, fwd);
@@ -436,11 +512,22 @@ class Race {
     }
   }
 
+  lapDone(k) {
+    k.lastLap = this.raceTime - k.lapStart;
+    k.lapStart = this.raceTime;
+    k.bestLap = Math.min(k.bestLap, k.lastLap);
+    k.newLap = false;
+    if (k.human && !k.autopilot && Records.addLap(this.cfg.track, this.cfg.diff, k.lastLap, k.racer.name)) { k.newLap = true; k.newRecord = true; }
+  }
+
   finishKart(k) {
     k.finished = true; k.finishTime = this.raceTime; k.place = ++this.finishCount;
     k.drift.active = false;
     if (k.human) {
       k.autopilot = true;
+      if (Records.addRace(this.cfg.track, this.cfg.diff, this.laps, k.finishTime, k.racer.name)) k.raceRecord = true;
+      const cols = [COL.blue, COL.orange, COL.purple, COL.yellow];
+      for (let i = 0; i < 90; i++) this.particles.emit(k.pos.x + (Math.random() - 0.5) * 6, k.pos.y + 3 + Math.random() * 3, k.pos.z + (Math.random() - 0.5) * 6, k.vel.x * 0.8 + (Math.random() - 0.5) * 9, 4 + Math.random() * 8, k.vel.z * 0.8 + (Math.random() - 0.5) * 9, cols[i % 4], 1.6, 9);
       k.say(k.place + 'º LUGAR!', 999);
       Sound.play('finish');
       Input.rumble(k.human.dev, 0.5, 0.8, 400);
@@ -484,7 +571,9 @@ class Race {
     else if (kind === 'launch') { k.launch = 1.3; k.hopV = 13; k.speed *= 0.25; }
     else if (kind === 'squish') { k.spin = 0.8; k.squish = 1.6; k.speed *= 0.3; }
     k.invuln = (kind === 'launch' ? 1.3 : 1.0) + 0.9;
-    k.drift.active = false; k.boost = 0;
+    k.drift.active = false; k.boost = 0; k.draft = 0;
+    k.coins = Math.max(0, k.coins - 3);
+    k.shake = 0.45;
     if (k.human) {
       Sound.play('hit');
       Input.rumble(k.human.dev, 1, 0.8, kind === 'launch' ? 500 : 300);
@@ -595,7 +684,7 @@ class Race {
     for (const k of this.karts) {
       const d = k.pos.distanceTo(pos);
       if (d < 8.5) this.hitKart(k, 'launch', owner);
-      else if (k.human && d < 40) Input.rumble(k.human.dev, 0.4, 0.2, 200);
+      else if (k.human && d < 40) { k.shake = Math.max(k.shake, 0.3); Input.rumble(k.human.dev, 0.4, 0.2, 200); }
     }
     Sound.play('explode');
   }
@@ -771,6 +860,10 @@ class Race {
       cs.pos.lerp(want, look ? 1 : 1 - Math.exp(-(intro ? 3 : 10) * dt));
       cam.position.copy(cs.pos);
       cam.lookAt(k.pos.x + fx * 4, k.ground + 1.3, k.pos.z + fz * 4);
+      if (k.shake > 0) {
+        const s = k.shake * 0.7;
+        cam.position.x += (Math.random() - 0.5) * s; cam.position.y += (Math.random() - 0.5) * s; cam.position.z += (Math.random() - 0.5) * s;
+      }
       const fov = 70 + (k.boost > 0 ? 12 : 0) + clamp(k.speed / 50, 0, 1) * 6;
       cs.fov += (fov - cs.fov) * (1 - Math.exp(-4 * dt));
       if (Math.abs(cam.fov - cs.fov) > 0.01) { cam.fov = cs.fov; cam.updateProjectionMatrix(); }
@@ -820,8 +913,13 @@ class Race {
       for (const h of this.humans) if (h.label) h.label.visible = h !== v.k;
       renderer.setViewport(v.x, H - v.y - v.h, v.w, v.h);
       renderer.setScissor(v.x, H - v.y - v.h, v.w, v.h);
-      v.cam.aspect = v.w / v.h; v.cam.updateProjectionMatrix();
+      v.cam.aspect = v.w / v.h;
+      // tela em pé: abre o ângulo vertical para a pista não ficar espremida nas laterais
+      const fov = v.cam.fov;
+      if (v.cam.aspect < 1) v.cam.fov = Math.min(100, Math.max(fov, (Math.atan(0.6 / v.cam.aspect) * 360) / Math.PI));
+      v.cam.updateProjectionMatrix();
       renderer.render(this.scene, v.cam);
+      v.cam.fov = fov;
     }
     renderer.setScissorTest(false);
     return views;
@@ -836,7 +934,7 @@ class Race {
       k.finishTime = this.raceTime + Math.max(0, (this.laps * this.track.N - k.progress) * this.track.spacing) / avg;
     }
     this.results = this.karts.slice().sort((a, b) => a.place - b.place).map((k) => ({
-      ri: k.ri, name: k.racer.name, color: k.racer.color, human: k.human ? k.human.pi : null, time: k.finishTime, place: k.place, points: POINTS[k.place - 1] || 0,
+      ri: k.ri, name: k.racer.name, color: k.racer.color, human: k.human ? k.human.pi : null, time: k.finishTime, place: k.place, bestLap: k.bestLap, lapRecord: k.newRecord, raceRecord: !!k.raceRecord, points: POINTS[k.place - 1] || 0,
     }));
     Sound.stopEngines();
   }

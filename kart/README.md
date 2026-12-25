@@ -14,7 +14,14 @@ Jogo de kart 3D no navegador para até **4 jogadores locais** (tela dividida) + 
 - **3 dificuldades:** Fácil (50cc), Médio (100cc) e Difícil (150cc). Mudam a velocidade, a habilidade dos bots, o drift deles e a frequência com que usam poderes.
 - **Modos:** Corrida única ou Grande Prêmio (5 corridas com pontuação).
 - **9 poderes:** Turbo, Turbo Triplo, Casco Verde, Casco Vermelho teleguiado, Banana, Estrela, Raio, Bomba e Tinta.
+- **Moedas:** até 10 por piloto; cada uma dá +0,6% de velocidade. Levar pancada derruba 3.
+- **Vácuo:** ficar colado atrás de outro kart por cerca de 1 segundo solta um turbo (só jogadores).
+- **Recordes:** melhor volta e melhor corrida por pista e dificuldade, salvos no aparelho junto com as opções.
 - Drift com mini-turbo (azul → laranja → roxo), largada turbo, faixas de aceleração e vibração nos controles.
+
+## No celular
+
+O kart acelera sozinho. Polegar esquerdo desliza para virar; à direita ficam DRIFT, FREIO e o botão do poder; no topo, pausa e olhar para trás. Para a largada turbo, segure DRIFT logo depois do "2". Jogue com o aparelho deitado. O jogo pausa sozinho se a tela bloquear ou você trocar de aba.
 
 ## Controles
 

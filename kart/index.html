@@ -2,7 +2,11 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0b0820">
 <title>Turbo Kart Mania</title>
 <link rel="stylesheet" href="style.css">
 </head>
@@ -10,6 +14,17 @@
 <div id="game">
   <canvas id="gl"></canvas>
   <canvas id="hud"></canvas>
+</div>
+
+<!-- CONTROLES DE TOQUE (só aparecem na corrida de quem joga pela tela) -->
+<div id="touch">
+  <div id="t-steer"></div>
+  <div id="t-base"><span>◀</span><i id="t-knob"></i><span>▶</span></div>
+  <div class="t-btn" id="t-pause" data-t="pause" role="button" aria-label="Pausa">❚❚</div>
+  <div class="t-btn" id="t-look" data-t="look" role="button" aria-label="Olhar para trás">👀</div>
+  <div class="t-btn" id="t-item" data-t="item" role="button" aria-label="Usar poder"></div>
+  <div class="t-btn" id="t-brake" data-t="brake" role="button" aria-label="Frear">FREIO</div>
+  <div class="t-btn" id="t-drift" data-t="drift" role="button" aria-label="Drift">DRIFT</div>
 </div>
 
 <div id="ui">
@@ -31,12 +46,13 @@
   <!-- ENTRADA DE JOGADORES -->
   <section class="screen" id="scr-join" data-back="title">
     <h1>Quem vai correr?</h1>
-    <p class="hint" id="join-hint">Controle: aperte <b>A / ✕</b> • Teclado A: <b>Espaço</b> • Teclado B: <b>Enter</b> • ou clique em “Entrar com teclado/mouse”</p>
+    <p class="hint touch-only">Escolha seu piloto nas setas e toque em <b>Continuar</b>. Amigos entram com controle Bluetooth.</p>
+    <p class="hint no-touch" id="join-hint">Controle: aperte <b>A / ✕</b> • Teclado A: <b>Espaço</b> • Teclado B: <b>Enter</b> • ou clique em “Entrar com teclado/mouse”</p>
     <div class="slots" id="slots"></div>
-    <p class="hint">◀ ▶ escolhe o piloto • confirmar = <b>Pronto</b> • voltar = sair • quando todos estiverem prontos, confirme de novo para continuar</p>
+    <p class="hint no-touch">◀ ▶ escolhe o piloto • confirmar = <b>Pronto</b> • voltar = sair • quando todos estiverem prontos, confirme de novo para continuar</p>
     <div class="row">
       <button class="nav" data-act="back">Voltar</button>
-      <button class="nav" data-act="join-kb">Entrar com teclado/mouse</button>
+      <button class="nav" data-act="join-kb" id="btn-join-kb">Entrar com teclado/mouse</button>
       <button class="nav primary" data-act="join-next" id="btn-join-next">Continuar ▶</button>
     </div>
     <div class="pads" id="join-pads"></div>
@@ -99,6 +115,9 @@
       </table>
     </div>
     <div class="tips">
+      <p><b>Na tela do celular:</b> o kart acelera sozinho. Deslize o polegar esquerdo para virar e use os botões da direita para drift, freio e poder. Para a largada turbo, segure <b>DRIFT</b> logo depois do “2”.</p>
+      <p><b>Moedas:</b> cada uma deixa o kart um pouco mais rápido, até 10. Levar uma pancada derruba 3.</p>
+      <p><b>Vácuo:</b> ande colado atrás de outro kart por um instante para ganhar um turbo.</p>
       <p><b>Drift com turbo:</b> segure o drift numa curva. As faíscas ficam <span style="color:#40b0ff">azuis</span>, depois <span style="color:#ff8a00">laranjas</span> e <span style="color:#d060ff">roxas</span>. Solte para ganhar turbo.</p>
       <p><b>Largada turbo:</b> acelere logo depois do “2” aparecer na contagem.</p>
       <p><b>Mouse:</b> clique na tela durante a corrida e mova o mouse para a esquerda/direita para virar.</p>
@@ -121,6 +140,7 @@
   <!-- RESULTADOS -->
   <section class="screen overlay" id="scr-results">
     <h1 id="res-title">Resultado</h1>
+    <p class="record" id="res-record"></p>
     <div class="table-wrap"><table class="res" id="res-table"></table></div>
     <div class="row" id="res-buttons"></div>
   </section>
@@ -130,9 +150,11 @@
 
 <script src="lib/three.min.js"></script>
 <script src="js/audio.js"></script>
+<script src="js/records.js"></script>
 <script src="js/input.js"></script>
 <script src="js/tracks.js"></script>
 <script src="js/models.js"></script>
+<script src="js/touch.js"></script>
 <script src="js/race.js"></script>
 <script src="js/hud.js"></script>
 <script src="js/main.js"></script>

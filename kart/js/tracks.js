@@ -489,7 +489,7 @@ const Tracks = {
 
   dispose(tr, scene) {
     scene.remove(tr.group);
-    tr.group.traverse((o) => { if (o.material) { (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => m.dispose()); } if (o.geometry) o.geometry.dispose(); });
+    tr.group.traverse((o) => { if (o.material) { (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => m.dispose()); } if (o.geometry) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); });
     tr.disposables.forEach((d) => d.dispose && d.dispose());
   },
 };

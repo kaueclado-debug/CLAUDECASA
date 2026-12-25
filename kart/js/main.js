@@ -1,12 +1,15 @@
 // Menus, fluxo do jogo e loop principal.
 (() => {
   const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('gl'), antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  let pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
+  renderer.setPixelRatio(pixelRatio);
   let W = 0, H = 0;
+  let redraw = true; // força um quadro mesmo com o jogo parado (ex.: a janela mudou de tamanho)
   function resize() {
     W = window.innerWidth; H = window.innerHeight;
     renderer.setSize(W, H, false);
     HUD.resize(W, H);
+    redraw = true;
   }
   window.addEventListener('resize', resize);
   resize();
@@ -14,13 +17,18 @@
   const App = {
     screen: 'title', race: null, demo: null, paused: false,
     slots: [],
-    setup: { mode: 'single', track: 0, diff: 1, laps: 3 },
+    setup: Object.assign({ mode: 'single', track: 0, diff: 1, laps: 3 }, Store.get('setup', {})),
     gp: null,
   };
   window.App = App;
 
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
+
+  if (Touch.likely()) document.body.classList.add('touch');
+  Sound.setSfx(Store.get('sfx', true)); Sound.setMusic(Store.get('music', true));
+  $('#btn-sfx').textContent = 'Efeitos: ' + (Sound.sfxOn ? 'Ligados' : 'Desligados');
+  $('#btn-music').textContent = 'Música: ' + (Sound.musicOn ? 'Ligada' : 'Desligada');
 
   // ---------- toasts e controles conectados ----------
   function toast(msg) {
@@ -113,6 +121,7 @@
       const group = seg.dataset.group;
       let v = b.dataset.value;
       App.setup[group] = group === 'mode' ? v : +v;
+      Store.set('setup', App.setup);
       Sound.play('select');
       renderSetup();
       return;
@@ -120,10 +129,10 @@
     const act = b.dataset.act;
     Sound.play(act === 'back' ? 'back' : 'select');
     switch (act) {
-      case 'play': show('join', dev === 'mouse' ? 'kb1' : dev); break;
+      case 'play': show('join', dev === 'mouse' ? (Touch.isTouch() ? 'touch' : 'kb1') : dev); break;
       case 'controls': show('controls'); break;
-      case 'toggle-sfx': Sound.setSfx(!Sound.sfxOn); b.textContent = 'Efeitos: ' + (Sound.sfxOn ? 'Ligados' : 'Desligados'); break;
-      case 'toggle-music': Sound.setMusic(!Sound.musicOn); b.textContent = 'Música: ' + (Sound.musicOn ? 'Ligada' : 'Desligada'); break;
+      case 'toggle-sfx': Sound.setSfx(!Sound.sfxOn); Store.set('sfx', Sound.sfxOn); b.textContent = 'Efeitos: ' + (Sound.sfxOn ? 'Ligados' : 'Desligados'); break;
+      case 'toggle-music': Sound.setMusic(!Sound.musicOn); Store.set('music', Sound.musicOn); b.textContent = 'Música: ' + (Sound.musicOn ? 'Ligada' : 'Desligada'); break;
       case 'back': goBack(); break;
       case 'join-kb': {
         const dev = !App.slots.some((s) => s.dev === 'kb1') ? 'kb1' : !App.slots.some((s) => s.dev === 'kb2') ? 'kb2' : null;
@@ -154,7 +163,7 @@
   function joinDevice(dev) {
     if (App.slots.length >= 4 || App.slots.some((s) => s.dev === dev)) return;
     const taken = new Set(App.slots.map((s) => s.racer));
-    let racer = 0; while (taken.has(racer)) racer++;
+    let racer = App.slots.length ? 0 : clamp(Store.get('racer', 0), 0, RACERS.length - 1); while (taken.has(racer)) racer++;
     App.slots.push({ dev, racer, ready: false });
     Sound.play('join');
     Input.rumble(dev, 0.5, 0.5, 150);
@@ -164,6 +173,7 @@
     let r = slot.racer;
     for (let i = 0; i < RACERS.length; i++) { r = (r + dir + RACERS.length) % RACERS.length; if (!taken.has(r)) break; }
     slot.racer = r; Sound.play('move');
+    if (slot === App.slots[0]) Store.set('racer', r);
   }
   function allReady() { return App.slots.length > 0 && App.slots.every((s) => s.ready); }
   function joinNext() {
@@ -176,18 +186,18 @@
     let html = '';
     for (let i = 0; i < 4; i++) {
       const s = App.slots[i];
-      if (!s) { html += `<div class="slot"><div class="ptag" style="background:${PLAYER_COLORS[i]}55">P${i + 1}</div><div class="empty">Aperte confirmar<br>para entrar</div></div>`; continue; }
+      if (!s) { html += `<div class="slot"><div class="ptag" style="background:${PLAYER_COLORS[i]}55">P${i + 1}</div><div class="empty">${document.body.classList.contains('touch') ? 'Entra com<br>controle' : 'Aperte confirmar<br>para entrar'}</div></div>`; continue; }
       const r = RACERS[s.racer];
       const info = Input.deviceInfo(s.dev);
       const lb = Input.labels(s.dev);
       html += `<div class="slot joined ${s.ready ? 'ready' : ''}" data-i="${i}">
         <div class="ptag" style="background:${PLAYER_COLORS[i]}">P${i + 1}</div>
-        <div class="dev">${info.type === 'kb' ? '⌨️' : '🎮'} ${info.name}</div>
+        <div class="dev">${info.type === 'kb' ? '⌨️' : info.type === 'touch' ? '📱' : '🎮'} ${info.name}</div>
         <div class="pick"><button data-slot="${i}" data-d="-1">◀</button>
           <div class="avatar" style="background:${r.color};color:${r.accent}">${r.name[0]}</div>
           <button data-slot="${i}" data-d="1">▶</button></div>
         <div class="rname">${r.name}</div>
-        <div class="status ${s.ready ? 'ok' : ''}">${s.ready ? '✔ PRONTO' : `Aperte ${lb.confirm} quando estiver pronto`}</div>
+        <div class="status ${s.ready ? 'ok' : ''}">${s.ready ? '✔ PRONTO' : info.type === 'touch' ? '' : `Aperte ${lb.confirm} quando estiver pronto`}</div>
         <div class="actions"><button data-slot="${i}" data-a="ready">${s.ready ? 'Cancelar' : 'Pronto'}</button><button data-slot="${i}" data-a="leave">Sair</button></div>
       </div>`;
     }
@@ -236,7 +246,7 @@
       b.className = 'nav'; b.dataset.value = i;
       const c = document.createElement('canvas'); c.width = 300; c.height = 192;
       b.appendChild(c);
-      b.insertAdjacentHTML('beforeend', `<span class="tname">${def.name}</span><span class="tdesc">${def.desc}</span>`);
+      b.insertAdjacentHTML('beforeend', `<span class="tname">${def.name}</span><span class="tdesc">${def.desc}</span><span class="trec"></span>`);
       el.appendChild(b);
       const pts = Tracks.preview(i, 160);
       let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
@@ -261,6 +271,7 @@
       const group = seg.dataset.group;
       for (const b of $$('button', seg)) b.classList.toggle('selected', String(st[group]) === b.dataset.value);
     }
+    $$('#track-cards .trec').forEach((el, i) => { const r = Records.lap(i, st.diff); el.textContent = r ? `🏆 ${HUD.fmt(r.t)} (${r.who})` : ''; });
     $('#opt-track').classList.toggle('disabled', st.mode === 'gp');
     const n = App.slots.length;
     $('#setup-summary').textContent = `${n} jogador${n > 1 ? 'es' : ''} + ${TOTAL_RACERS - n} bots = ${TOTAL_RACERS} pilotos • ${DIFFS[st.diff].name} (${DIFFS[st.diff].cc}) • ${st.laps} voltas` + (st.mode === 'gp' ? ' • 5 corridas com pontuação' : '');
@@ -281,8 +292,24 @@
     Input.setSplit(both, devs.includes('kb1') || !devs.includes('kb2') ? 'kb1' : 'kb2');
     App.race = new Race({ track, diff: App.setup.diff, laps: App.setup.laps, humans: humansCfg() });
     App.paused = false;
+    const touch = devs.includes('touch');
+    document.body.classList.toggle('touch-play', touch);
+    Touch.reset();
+    if (touch) goLandscape();
     show(null);
   }
+  // Tela cheia e deitada onde o navegador permite (Android). No iPhone, só avisa para virar.
+  async function goLandscape() {
+    try {
+      if (!document.fullscreenElement && document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+      await screen.orientation.lock('landscape');
+    } catch (_) { if (H > W) toast('📱 Vire o celular de lado para enxergar melhor'); }
+  }
+  // Ligação, tela bloqueada ou outra aba: pausa sozinho.
+  document.addEventListener('visibilitychange', () => {
+    Sound.sleep(document.hidden);
+    if (document.hidden && App.race && !App.paused && !App.screen) openPause();
+  });
   function startFromSetup() {
     if (App.setup.mode === 'gp') {
       App.gp = { order: Tracks.defs.map((_, i) => i), index: 0, points: {} };
@@ -302,7 +329,7 @@
     startDemo();
   }
   function quitToMenu() { endRace(); App.gp = null; show('title'); }
-  function openPause() { if (!App.race || App.race.done) return; App.paused = true; Sound.stopEngines(); show('pause'); }
+  function openPause() { if (!App.race || App.race.done) return; App.paused = true; Touch.reset(); Sound.stopEngines(); show('pause'); }
   function closePause() { App.paused = false; Sound.setEngines(App.race.humans.length); show(null); }
 
   function showResults() {
@@ -323,6 +350,10 @@
       $('#res-title').textContent = `Resultado — ${r.track.def.name}`;
     }
     $('#res-table').innerHTML = rows;
+    $('#res-record').textContent = res.filter((x) => x.human != null).flatMap((x) => [
+      x.raceRecord ? `🏆 ${x.name}: recorde da corrida, ${HUD.fmt(x.time)}` : '',
+      isFinite(x.bestLap) ? `${x.lapRecord ? '🏆' : '⏱'} ${x.name}: ${x.lapRecord ? 'recorde de volta' : 'melhor volta'}, ${HUD.fmt(x.bestLap)}` : '',
+    ]).filter(Boolean).join(' • ');
     $('#res-buttons').innerHTML = gp && !last
       ? `<button class="nav primary big" data-act="next-race">Próxima corrida ▶</button><button class="nav" data-act="menu">Sair para o menu</button>`
       : gp
@@ -351,8 +382,20 @@
   // ---------- loop ----------
   let last = performance.now();
   let started = false;
+  // Se o aparelho não sustenta ~28 quadros por segundo na corrida, baixa a resolução do 3D aos poucos.
+  let slowN = 0, slowSum = 0;
+  function adaptResolution(raw) {
+    if (raw > 0.5) return; // voltou de outra aba
+    slowSum += raw;
+    if (++slowN < 90) return;
+    const avg = slowSum / slowN; slowN = slowSum = 0;
+    if (avg > 1 / 28 && pixelRatio > 0.7) { pixelRatio = Math.max(0.7, pixelRatio * 0.8); renderer.setPixelRatio(pixelRatio); }
+  }
+  let demoLast = 0, wasPaused = false;
+  const DEMO_STEP = 30; // ms: a corrida de fundo dos menus roda a ~30 fps
   function frame(now) {
     const dt = Math.min(1 / 30, (now - last) / 1000);
+    if (App.race && !App.paused && !App.screen) adaptResolution((now - last) / 1000);
     last = now;
     Input.update();
     menuUpdate();
@@ -360,13 +403,25 @@
     if (App.race && !App.screen) {
       for (const k of App.race.humans) if (!k.autopilot && Input.pressed(k.human.dev, 'pause')) { openPause(); break; }
     }
-    if (r && !(App.race && App.paused)) r.update(dt);
+    const paused = !!(App.race && App.paused);
+    if (paused !== wasPaused) { wasPaused = paused; redraw = true; }
+    // na pausa a imagem não muda; no menu a corrida de fundo só precisa da metade dos quadros
+    const isDemo = !App.race && !!App.demo;
+    let step = !paused, stepDt = dt;
+    if (isDemo) {
+      step = now - demoLast >= DEMO_STEP;
+      if (step) { stepDt = Math.min(1 / 30, (now - demoLast) / 1000); demoLast = now; }
+    }
+    if (r && step) r.update(stepDt);
     if (App.race && App.race.done && App.screen !== 'results' && !App.resultsShown) { App.resultsShown = true; showResults(); }
     if (App.race && !App.race.done) App.resultsShown = false;
     if (App.demo && App.demo.restartDemo) startDemo();
-    if (r) {
-      const views = r.render(renderer, W, H);
-      HUD.draw(r, views, W, H, r.time);
+    const cur = App.race || App.demo; // startDemo() acima pode ter trocado a corrida
+    if (cur && (step || redraw)) {
+      redraw = false;
+      const views = cur.render(renderer, W, H);
+      HUD.draw(cur, views, W, H, cur.time);
+      if (App.race) { const tk = App.race.humans.find((k) => k.human.dev === 'touch'); if (tk) Touch.showItem(tk); }
     }
     if (!started) { started = true; document.body.classList.add('ready'); }
     requestAnimationFrame(frame);
