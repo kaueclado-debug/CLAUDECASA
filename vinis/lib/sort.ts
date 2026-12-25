@@ -10,11 +10,19 @@ export function sortName(name: string) {
     .toLowerCase();
 }
 
+/** Nome de ordenação do artista e texto de busca de cada disco, calculados uma vez só por disco. */
+const keys = new WeakMap<VinylRecord, { artist: string; hay?: string }>();
+function keysOf(record: VinylRecord) {
+  let k = keys.get(record);
+  if (!k) keys.set(record, (k = { artist: sortName(record.artist) }));
+  return k;
+}
+
 const collator = new Intl.Collator("pt-BR", { sensitivity: "base", numeric: true });
 
 export function compareAlpha(a: VinylRecord, b: VinylRecord) {
   return (
-    collator.compare(sortName(a.artist), sortName(b.artist)) ||
+    collator.compare(keysOf(a).artist, keysOf(b).artist) ||
     (a.year ?? 9999) - (b.year ?? 9999) ||
     collator.compare(a.title, b.title)
   );
@@ -22,7 +30,7 @@ export function compareAlpha(a: VinylRecord, b: VinylRecord) {
 
 /** Letra da divisória: A–Z, ou "#" para números e símbolos. */
 export function dividerLetter(record: VinylRecord) {
-  const first = sortName(record.artist).charAt(0).toUpperCase();
+  const first = keysOf(record).artist.charAt(0).toUpperCase();
   return /[A-Z]/.test(first) ? first : "#";
 }
 
@@ -52,8 +60,9 @@ export function arrangeShelf(list: VinylRecord[]): Shelf {
 export function matchesQuery(record: VinylRecord, query: string) {
   const q = sortName(query);
   if (!q) return true;
-  const hay = sortName(
+  const k = keysOf(record);
+  const hay = (k.hay ??= sortName(
     [record.artist, record.title, record.label, record.year, ...record.genres, ...record.styles].join(" "),
-  );
+  ));
   return q.split(/\s+/).every((word) => hay.includes(word));
 }

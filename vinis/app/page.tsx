@@ -4,10 +4,11 @@ import Link from "next/link";
 import { IconCamera, IconSearch } from "@/components/Icons";
 import Shelf from "@/components/Shelf";
 import { useRecords } from "@/lib/db";
+import { useMemo } from "react";
 
 export default function CollectionPage() {
   const { data, ready } = useRecords();
-  const records = data.filter((r) => r.status === "collection");
+  const records = useMemo(() => data.filter((r) => r.status === "collection"), [data]);
 
   return (
     <div className="page">

@@ -17,8 +17,21 @@ function turntables() {
 
 const CHANGE_EVENT = "vinis:change";
 
-function notify() {
-  window.dispatchEvent(new Event(CHANGE_EVENT));
+/** O que mudou. Sem `put` nem `del`, a tela relê a lista inteira do banco. */
+type Change = { store: "records" | "turntables"; put?: VinylRecord[]; del?: string };
+
+function notify(change: Change) {
+  window.dispatchEvent(new CustomEvent<Change>(CHANGE_EVENT, { detail: change }));
+}
+
+/** Aplica a mudança na lista já carregada. Os outros discos continuam sendo os mesmos objetos. */
+function applyChange(list: VinylRecord[], { put = [], del }: Change) {
+  const changed = new Map(put.map((r) => [r.id, r]));
+  const next = list.filter((r) => r.id !== del).map((r) => changed.get(r.id) ?? r);
+  const known = new Set(list.map((r) => r.id));
+  const added = put.filter((r) => !known.has(r.id));
+  // Mesma ordem do IndexedDB: por id.
+  return added.length ? [...next, ...added].sort((a, b) => (a.id < b.id ? -1 : 1)) : next;
 }
 
 export function newId() {
@@ -36,7 +49,7 @@ export async function getRecord(id: string) {
 
 export async function saveRecord(record: VinylRecord) {
   await set(record.id, record, records());
-  notify();
+  notify({ store: "records", put: [record] });
 }
 
 export async function updateRecord(id: string, patch: Partial<VinylRecord>) {
@@ -47,12 +60,12 @@ export async function updateRecord(id: string, patch: Partial<VinylRecord>) {
 
 export async function saveRecords(list: VinylRecord[]) {
   await setMany(list.map((r) => [r.id, r]), records());
-  notify();
+  notify({ store: "records", put: list });
 }
 
 export async function deleteRecord(id: string) {
   await del(id, records());
-  notify();
+  notify({ store: "records", del: id });
 }
 
 export async function listTurntables(): Promise<Turntable[]> {
@@ -62,12 +75,12 @@ export async function listTurntables(): Promise<Turntable[]> {
 
 export async function saveTurntable(t: Turntable) {
   await set(t.id, t, turntables());
-  notify();
+  notify({ store: "turntables" });
 }
 
 export async function deleteTurntable(id: string) {
   await del(id, turntables());
-  notify();
+  notify({ store: "turntables" });
 }
 
 export type Backup = {
@@ -98,40 +111,58 @@ export async function importBackup(data: Backup, mode: "merge" | "replace") {
   }
   await setMany(data.records.map((r) => [r.id, r]), records());
   await setMany((data.turntables ?? []).map((t) => [t.id, t]), turntables());
-  notify();
+  notify({ store: "records" });
+  notify({ store: "turntables" });
 }
 
-/** Lê dados do IndexedDB e recarrega sempre que algo muda. */
-function useLive<T>(loader: () => Promise<T>, initial: T) {
+/**
+ * Lê dados do IndexedDB e acompanha as mudanças. Reler a coleção inteira a cada toque é caro
+ * (as fotos próprias ficam dentro dos discos), então, quando dá, só a mudança é aplicada.
+ */
+function useLive<T>(store: Change["store"], loader: () => Promise<T>, initial: T, apply?: (data: T, change: Change) => T) {
   const [data, setData] = useState<T>(initial);
   const [ready, setReady] = useState(false);
   const load = useCallback(loader, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     let alive = true;
-    const run = () =>
-      load().then((value) => {
-        if (!alive) return;
-        setData(value);
-        setReady(true);
-      });
+    let reading = 0; // leituras em andamento
+    let last = 0; // só a leitura mais nova vale
+    const run = () => {
+      const turn = ++last;
+      reading++;
+      load()
+        .then((value) => {
+          if (!alive || turn !== last) return;
+          setData(value);
+          setReady(true);
+        })
+        .finally(() => reading--);
+    };
+    const onChange = (event: Event) => {
+      const change = (event as CustomEvent<Change>).detail;
+      if (change.store !== store) return;
+      // Uma leitura em andamento pode ter começado antes desta mudança: nesse caso, lê de novo.
+      if (apply && !reading && (change.put || change.del)) setData((current) => apply(current, change));
+      else run();
+    };
     run();
-    window.addEventListener(CHANGE_EVENT, run);
+    window.addEventListener(CHANGE_EVENT, onChange);
     return () => {
       alive = false;
-      window.removeEventListener(CHANGE_EVENT, run);
+      window.removeEventListener(CHANGE_EVENT, onChange);
     };
-  }, [load]);
+  }, [load, store, apply]);
 
   return { data, ready };
 }
 
 export function useRecords() {
-  return useLive(listRecords, [] as VinylRecord[]);
+  return useLive("records", listRecords, [] as VinylRecord[], applyChange);
 }
 
 export function useTurntables() {
-  return useLive(listTurntables, [] as Turntable[]);
+  return useLive("turntables", listTurntables, [] as Turntable[]);
 }
 
 export function useRecord(id: string) {
