@@ -4,11 +4,13 @@ const HUD = (() => {
   const g = canvas.getContext('2d');
   let dpr = 1;
   let mapCache = null;
+  let blank = true; // canvas já está limpo
 
   function resize(W, H) {
     dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = W * dpr; canvas.height = H * dpr;
     canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+    blank = true;
   }
   function clear() { g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, canvas.width, canvas.height); }
 
@@ -248,9 +250,10 @@ const HUD = (() => {
   }
 
   function draw(race, views, W, H, time) {
-    clear();
+    if (!blank) { clear(); blank = true; }
+    if (race.cfg.demo) return; // sem HUD nos menus: não limpa a tela inteira a cada quadro
+    blank = false;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (race.cfg.demo) return;
     const n = race.humans.length;
     for (const v of views) {
       if (v.k) drawView(race, v, n, time);
