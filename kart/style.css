@@ -77,3 +77,48 @@ table.res .pos { font-size: 22px; font-weight: 900; }
 .toast { background: rgba(20,12,60,0.92); border: 2px solid #4dd2ff; padding: 10px 18px; border-radius: 12px; font-weight: 800; animation: tin .25s ease-out; }
 @keyframes tin { from { transform: translateY(-20px); opacity: 0; } to { transform: none; opacity: 1; } }
 body.racing #hud { cursor: crosshair; }
+
+/* ---------- celular e toque ---------- */
+html, body { overscroll-behavior: none; -webkit-touch-callout: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+button { touch-action: manipulation; }
+#hud { touch-action: none; }
+.touch-only { display: none; }
+body.touch .touch-only { display: block; }
+body.touch .no-touch, body.touch #btn-join-kb { display: none; }
+.screen { padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+#safe { position: fixed; visibility: hidden; pointer-events: none; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+
+#touch { position: fixed; inset: 0; display: none; pointer-events: none; touch-action: none; z-index: 5; }
+body.racing.touch-play #touch { display: block; }
+#t-steer { position: absolute; left: 0; bottom: 0; width: 48%; height: 68%; pointer-events: auto; touch-action: none; }
+#t-base { position: absolute; left: calc(env(safe-area-inset-left) + 104px); top: calc(100% - env(safe-area-inset-bottom) - 72px); width: 164px; height: 64px; margin: -32px 0 0 -82px; border-radius: 40px; background: rgba(10,6,40,0.35); border: 2px solid rgba(255,255,255,0.35); display: flex; align-items: center; justify-content: space-between; padding: 0 10px; color: rgba(255,255,255,0.7); opacity: 0.6; pointer-events: none; }
+#t-base.on { opacity: 1; }
+#t-knob { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%; background: rgba(255,255,255,0.85); box-shadow: 0 3px 10px rgba(0,0,0,0.4); }
+.t-btn { position: absolute; display: flex; align-items: center; justify-content: center; border-radius: 50%; pointer-events: auto; touch-action: none; font-weight: 900; color: #fff; background: rgba(10,6,40,0.45); border: 3px solid rgba(255,255,255,0.5); text-shadow: 0 2px 0 rgba(0,0,0,0.5); }
+.t-btn.on { background: rgba(255,255,255,0.35); transform: scale(0.94); }
+#t-drift { right: calc(env(safe-area-inset-right) + 18px); bottom: calc(env(safe-area-inset-bottom) + 18px); width: 100px; height: 100px; font-size: 18px; background: rgba(229,64,26,0.65); border-color: #ffb36b; }
+#t-item { right: calc(env(safe-area-inset-right) + 128px); bottom: calc(env(safe-area-inset-bottom) + 84px); width: 74px; height: 74px; font-size: 34px; }
+#t-item.full { border-color: #ffe14d; background: rgba(255,225,77,0.35); animation: tpulse 0.8s ease-in-out infinite alternate; }
+@keyframes tpulse { to { box-shadow: 0 0 0 9px rgba(255,225,77,0.28); } }
+#t-brake { right: calc(env(safe-area-inset-right) + 132px); bottom: calc(env(safe-area-inset-bottom) + 14px); width: 62px; height: 62px; font-size: 12px; }
+#t-pause, #t-look { top: calc(env(safe-area-inset-top) + 8px); width: 44px; height: 44px; font-size: 15px; border-width: 2px; }
+#t-pause { left: calc(50% - 50px); }
+#t-look { left: calc(50% + 6px); font-size: 20px; }
+
+.tracks .trec { font-size: 11px; color: #ffe14d; min-height: 14px; }
+.record { color: #ffe14d; font-weight: 900; font-size: 18px; margin: 0; text-align: center; }
+.record:empty { display: none; }
+@media (max-height: 480px) {
+  .screen { gap: 8px; }
+  h1 { font-size: 24px; }
+  .logo .l1 { font-size: 60px; } .logo .l2 { font-size: 30px; }
+  .tagline { margin: 0; font-size: 13px; }
+  button.nav { font-size: 15px; padding: 8px 16px; } button.nav.big { font-size: 19px; padding: 9px 22px; }
+  .slot { min-height: 0; padding: 8px; gap: 4px; } .slot .avatar { width: 54px; height: 54px; font-size: 24px; } .slot .dev { min-height: 0; }
+  table.res td { font-size: 14px; padding: 2px 10px; } table.res .pos { font-size: 15px; }
+}
+@media (max-width: 760px) { .setup .tracks button.nav { width: 46%; min-width: 140px; } .slots { width: 100%; } table.res td, table.res th { padding: 4px 7px; font-size: 14px; } }
+body.touch .slot .pick button { width: 48px; height: 44px; font-size: 20px; }
+body.touch .slot .actions button { padding: 10px 16px; font-size: 15px; }
+body.touch .pad-chip.none { display: none; }
+@media (max-height: 480px) { .setup { gap: 6px; } .setup .tracks { flex-wrap: nowrap; width: 100%; } .setup .tracks button.nav { flex: 1 1 0; width: auto; min-width: 0; padding: 5px; } .tracks canvas { width: 100%; height: auto; } .tracks .tdesc { display: none; } .tracks .tname { font-size: 13px; } .opt-label { font-size: 11px; } }

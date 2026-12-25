@@ -171,6 +171,10 @@ const Input = (() => {
     if (kbSplit) { cur.kb1 = A; cur.kb2 = B; }
     else { cur.kb1 = merge(A, B); cur.kb2 = merge(A, B); }
     applyMouse(mouseOwner === 'kb2' ? cur.kb2 : cur.kb1);
+    if (typeof Touch !== 'undefined') {
+      const race = window.App && window.App.race;
+      cur.touch = Object.assign(empty(), Touch.read(!!race && race.state === 'race'));
+    }
     const pads = getPads();
     const seen = {};
     for (const gp of pads) {
@@ -200,6 +204,7 @@ const Input = (() => {
     return list;
   }
   function deviceInfo(dev) {
+    if (dev === 'touch') return { type: 'touch', name: 'Tela do celular' };
     if (dev === 'kb1') return { type: 'kb', name: kbSplit ? 'Teclado A (WASD) + Mouse' : 'Teclado + Mouse' };
     if (dev === 'kb2') return { type: 'kb', name: kbSplit ? 'Teclado B (Setas)' : 'Teclado + Mouse' };
     const info = padInfo[dev.slice(2)];
@@ -207,6 +212,7 @@ const Input = (() => {
   }
   function pads() { return Object.keys(padInfo).map((i) => ({ id: 'gp' + i, ...padInfo[i] })); }
   function rumble(dev, strong = 0.6, weak = 0.6, ms = 200) {
+    if (dev === 'touch') { try { if (navigator.vibrate) navigator.vibrate(Math.min(200, ms * 0.5)); } catch (_) {} return; }
     if (!dev || !dev.startsWith('gp')) return;
     const gp = getPads()[+dev.slice(2)];
     if (!gp) return;
@@ -221,6 +227,7 @@ const Input = (() => {
     xbox: { confirm: 'A', back: 'B', item: 'LB / X', drift: 'RB', accel: 'A / RT', brake: 'B / LT', start: 'Menu', look: 'Y' },
     ps: { confirm: '✕', back: '○', item: 'L1 / □', drift: 'R1', accel: '✕ / R2', brake: '○ / L2', start: 'Options', look: '△' },
     generic: { confirm: 'A', back: 'B', item: 'LB', drift: 'RB', accel: 'A / RT', brake: 'B / LT', start: 'Start', look: 'Y' },
+    touch: { confirm: 'Pronto', back: 'Sair', item: 'Poder', drift: 'DRIFT', accel: 'automático', brake: 'FREIO', start: 'Pronto', look: '👀' },
     kb1: { confirm: 'Espaço', back: 'Esc', item: 'E / Botão direito', drift: 'Espaço', accel: 'W / Botão esquerdo', brake: 'S', start: 'Espaço', look: 'R' },
     kb2: { confirm: 'Enter', back: 'Backspace', item: 'Enter', drift: 'Shift dir.', accel: '↑', brake: '↓', start: 'Enter', look: ',' },
   };
