@@ -1,8 +1,25 @@
 {
   "rewrites": [
-    { "source": "/", "destination": "/casa-isadora-kaue-3d.html" }
+    {
+      "source": "/",
+      "destination": "/casa-isadora-kaue-3d.html"
+    }
   ],
   "redirects": [
-    { "source": "/kart", "destination": "/kart/" }
+    {
+      "source": "/kart",
+      "destination": "/kart/"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/casa-fotos/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    }
   ]
 }
