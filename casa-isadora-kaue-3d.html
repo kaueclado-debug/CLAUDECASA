@@ -96,9 +96,15 @@ const R = Math.random; let seed=7; const rnd=()=>{seed=(seed*16807)%2147483647; 
 const TL = new THREE.TextureLoader();
 function img(src){ const t=TL.load(src); t.colorSpace=THREE.SRGBColorSpace; t.anisotropy=ANI; t.wrapS=t.wrapT=THREE.RepeatWrapping; return t; }
 const TX = {}; for(const k in A.mats) TX[k]=img(A.mats[k]);
-function cv(w,h,draw,{srgb=true,rep=true}={}){ const c=document.createElement('canvas'); c.width=w;c.height=h; draw(c.getContext('2d'),w,h);
+function cv(w,h,draw,{srgb=true,rep=true,ler=true}={}){ const c=document.createElement('canvas'); c.width=w;c.height=h; draw(c.getContext('2d',{willReadFrequently:ler}),w,h); // ler: grain() lê os pixels de volta
   const t=new THREE.CanvasTexture(c); if(srgb) t.colorSpace=THREE.SRGBColorSpace; t.anisotropy=ANI; if(rep) t.wrapS=t.wrapT=THREE.RepeatWrapping; return t; }
-function grain(g,w,h,n,amp,sz=1.5,dark='0,0,0',light='255,255,255'){ for(let i=0;i<n;i++){ const v=rnd(); g.fillStyle=`rgba(${v>.5?light:dark},${amp*rnd()})`; g.fillRect(rnd()*w,rnd()*h,sz,sz);} }
+// Pontinhos claros e escuros sobre fundo opaco. São ~800 mil no total: escrever direto nos pixels é muito mais rápido que um fillRect para cada.
+// A conta é a mesma do canvas (cobertura do pixel x transparência) e a ordem do sorteio também, então o desenho não muda.
+function grain(g,w,h,n,amp,sz=1.5){ const im=g.getImageData(0,0,w,h), d=im.data;
+  for(let i=0;i<n;i++){ const c=rnd()>.5?255:0, al=amp*rnd(), x=rnd()*w, y=rnd()*h, x1=Math.min(x+sz,w), y1=Math.min(y+sz,h);
+    for(let py=y|0;py<y1;py++){ const cy=al*(Math.min(py+1,y1)-Math.max(py,y));
+      for(let px=x|0,k=(py*w+px)*4;px<x1;px++,k+=4){ const a=cy*(Math.min(px+1,x1)-Math.max(px,x)); d[k]+=(c-d[k])*a; d[k+1]+=(c-d[k+1])*a; d[k+2]+=(c-d[k+2])*a; } } }
+  g.putImageData(im,0,0); }
 // tijolinho branco (1 m x 1 m)
 function brick(bump){ return cv(1024,1024,(g,w,h)=>{ const rows=13, rh=h/rows, bw=w/4;
   g.fillStyle=bump?'#3a3a3a':'#d8d3ca'; g.fillRect(0,0,w,h);
@@ -116,9 +122,11 @@ function rope(bump){ return cv(256,256,(g,w,h)=>{ g.fillStyle=bump?'#404040':'#d
   const gr=g.createLinearGradient(x+o,y,x+o+16,y+16); gr.addColorStop(0,bump?'#202020':'#c4bcab'); gr.addColorStop(.5,bump?'#f0f0f0':'#ece6d9'); gr.addColorStop(1,bump?'#202020':'#c4bcab'); g.fillStyle=gr; g.beginPath(); g.ellipse(x+o+8,y+8,8,4.5,.6,0,6.3); g.fill(); } },{srgb:!bump}); }
 function pebbles(colors,bump,size=1){ return cv(1024,1024,(g,w,h)=>{ g.fillStyle=bump?'#000':'#b9b2a6'; g.fillRect(0,0,w,h);
   for(let i=0;i<5200*size;i++){ const x=rnd()*w,y=rnd()*h,rx=(9+rnd()*16)/Math.sqrt(size),ry=rx*(.55+rnd()*.35),a=rnd()*3;
-    for(const dx of [0,-w,w]) for(const dy of [0,-h,h]){ const gr=g.createRadialGradient(x+dx-rx*.3,y+dy-ry*.3,1,x+dx,y+dy,rx);
-      if(bump){gr.addColorStop(0,'#fff');gr.addColorStop(1,'#222');} else { const c=colors[(rnd()*colors.length)|0]; gr.addColorStop(0,c[0]); gr.addColorStop(1,c[1]); }
-      g.fillStyle=gr; g.beginPath(); g.ellipse(x+dx,y+dy,rx,ry,a,0,6.3); g.fill(); } } },{srgb:!bump}); }
+    for(const dx of [0,-w,w]) for(const dy of [0,-h,h]){ const c=bump?null:colors[(rnd()*colors.length)|0];
+      if(x+dx+rx<0||x+dx-rx>w||y+dy+rx<0||y+dy-rx>h) continue; // cópia que emenda a borda: só desenha a que aparece
+      const gr=g.createRadialGradient(x+dx-rx*.3,y+dy-ry*.3,1,x+dx,y+dy,rx);
+      if(bump){gr.addColorStop(0,'#fff');gr.addColorStop(1,'#222');} else { gr.addColorStop(0,c[0]); gr.addColorStop(1,c[1]); }
+      g.fillStyle=gr; g.beginPath(); g.ellipse(x+dx,y+dy,rx,ry,a,0,6.3); g.fill(); } } },{srgb:!bump,ler:false}); }
 const PEB_W=[['#f4f1ea','#cfc8bb'],['#ece6da','#c2b9a9'],['#e3dccf','#b3aa98'],['#f8f6f1','#d9d3c8']];
 const PEB_G=[['#eceae2','#bdb8ac'],['#dcd8cc','#a9a497'],['#cfcabd','#9b9688'],['#e8e3d5','#b9b2a1']];
 function leafTex(kind){ return cv(256,512,(g,w,h)=>{ g.clearRect(0,0,w,h);
