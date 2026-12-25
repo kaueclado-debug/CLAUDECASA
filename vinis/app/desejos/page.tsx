@@ -4,10 +4,11 @@ import Link from "next/link";
 import { IconPlus } from "@/components/Icons";
 import Shelf from "@/components/Shelf";
 import { useRecords } from "@/lib/db";
+import { useMemo } from "react";
 
 export default function WishlistPage() {
   const { data, ready } = useRecords();
-  const records = data.filter((r) => r.status === "wishlist");
+  const records = useMemo(() => data.filter((r) => r.status === "wishlist"), [data]);
 
   return (
     <div className="page">

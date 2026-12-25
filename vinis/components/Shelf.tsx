@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   DndContext,
   KeyboardSensor,
@@ -30,7 +30,8 @@ export async function toggleFavorite(record: VinylRecord, all: VinylRecord[]) {
   }
 }
 
-function Tile({ record, all }: { record: VinylRecord; all: VinylRecord[] }) {
+/** memo: ao mudar um disco, só a capa dele é redesenhada. */
+const Tile = memo(function Tile({ record, onFavorite }: { record: VinylRecord; onFavorite: (record: VinylRecord) => void }) {
   return (
     <div className="tile">
       <Link href={`/disco/${record.id}`} className="tile" aria-label={`${record.title}, ${record.artist}`}>
@@ -50,13 +51,13 @@ function Tile({ record, all }: { record: VinylRecord; all: VinylRecord[] }) {
         className="star-btn"
         aria-pressed={record.favorite}
         aria-label={record.favorite ? `Tirar ${record.title} dos favoritos` : `Colocar ${record.title} nos favoritos`}
-        onClick={() => toggleFavorite(record, all)}
+        onClick={() => onFavorite(record)}
       >
         <IconStar size={20} filled={record.favorite} />
       </button>
     </div>
   );
-}
+});
 
 function SortableTile({ record, index }: { record: VinylRecord; index: number }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: record.id });
@@ -137,6 +138,12 @@ export default function Shelf({ records, emptyState, searchLabel }: Props) {
   const visible = useMemo(() => records.filter((r) => matchesQuery(r, query)), [records, query]);
   const shelf = useMemo(() => arrangeShelf(visible), [visible]);
 
+  const latest = useRef(records);
+  useEffect(() => {
+    latest.current = records;
+  }, [records]);
+  const onFavorite = useCallback((record: VinylRecord) => void toggleFavorite(record, latest.current), []);
+
   if (!records.length) return <>{emptyState}</>;
 
   if (sorting) {
@@ -206,7 +213,7 @@ export default function Shelf({ records, emptyState, searchLabel }: Props) {
             </div>
             <div className="shelf-grid">
               {shelf.favorites.map((r) => (
-                <Tile key={r.id} record={r} all={records} />
+                <Tile key={r.id} record={r} onFavorite={onFavorite} />
               ))}
             </div>
           </section>
@@ -220,7 +227,7 @@ export default function Shelf({ records, emptyState, searchLabel }: Props) {
             </div>
             <div className="shelf-grid">
               {section.records.map((r) => (
-                <Tile key={r.id} record={r} all={records} />
+                <Tile key={r.id} record={r} onFavorite={onFavorite} />
               ))}
             </div>
           </section>
