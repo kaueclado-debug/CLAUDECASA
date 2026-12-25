@@ -33,61 +33,77 @@ const Models = (() => {
   function geo(key, make) { return shared[key] || (shared[key] = make()); }
   const lam = (c, extra = {}) => new THREE.MeshLambertMaterial({ color: c, ...extra });
 
+  // Um material para tudo que usa cor nos vértices (corpo e rodas dos 12 karts).
+  function vertexMat() { return shared.vertexMat || (shared.vertexMat = new THREE.MeshLambertMaterial({ vertexColors: true })); }
+  // Junta geometrias numa só. Peça: { g: cria a geometria, c: cor, p: posição, rx: rotação em x }.
+  function merge(parts) {
+    const pos = [], nor = [], col = [], idx = [];
+    const color = new THREE.Color();
+    for (const { g, c, p = [0, 0, 0], rx = 0 } of parts) {
+      const src = g().rotateX(rx).translate(...p);
+      const base = pos.length / 3, n = src.attributes.position.count;
+      color.set(c === undefined ? 0xffffff : c);
+      for (const v of src.attributes.position.array) pos.push(v);
+      for (const v of src.attributes.normal.array) nor.push(v);
+      for (let i = 0; i < n; i++) col.push(color.r, color.g, color.b);
+      for (const i of src.index.array) idx.push(base + i);
+      src.dispose();
+    }
+    const out = new THREE.BufferGeometry();
+    out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    out.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    out.setIndex(idx);
+    return out;
+  }
+
   function kart(racer) {
     const root = new THREE.Group();
     const tilt = new THREE.Group(); root.add(tilt);
     const body = new THREE.Group(); tilt.add(body);
     const paint = lam(racer.color, { emissive: 0x000000 });
-    const accent = lam(racer.accent);
-    const dark = lam(0x222228);
-    const metal = lam(0x9e9e9e);
+    // Peças que nunca se movem entre si viram uma malha só, com a cor gravada nos vértices:
+    // menos chamadas de desenho por kart, e isso multiplica por 12 karts e por cada tela dividida.
+    const DARK = 0x222228, METAL = 0x9e9e9e;
+    const box = (...a) => () => new THREE.BoxGeometry(...a);
+    const paintMesh = new THREE.Mesh(geo('paintBody', () => merge([
+      { g: box(1.8, 0.45, 2.7), p: [0, 0.55, 0] },
+      { g: box(1.3, 0.38, 0.9), p: [0, 0.5, 1.6] },
+      { g: () => new THREE.SphereGeometry(0.47, 14, 10, 0, Math.PI * 2, 0, Math.PI / 1.9), p: [0, 2.05, -0.25], rx: -0.25 }, // capacete
+    ])), paint);
+    body.add(paintMesh);
+    const pipe = () => new THREE.CylinderGeometry(0.13, 0.13, 0.5, 8).rotateX(Math.PI / 2);
+    const trim = new THREE.Mesh(geo('trim-' + racer.name, () => merge([
+      { g: box(1.9, 0.25, 0.3), c: racer.accent, p: [0, 0.4, 2.05] },
+      { g: box(2.1, 0.22, 1.4), c: DARK, p: [0, 0.45, 0] },
+      { g: box(1.0, 0.9, 0.3), c: DARK, p: [0, 1.1, -0.75] },
+      { g: box(0.15, 0.6, 0.15), c: DARK, p: [0, 1.0, -1.3] },
+      { g: box(1.9, 0.12, 0.55), c: racer.accent, p: [0, 1.3, -1.35] },
+      { g: () => new THREE.CylinderGeometry(0.06, 0.06, 0.6, 6), c: DARK, p: [0, 1.1, 0.55], rx: -0.6 },
+      { g: () => new THREE.TorusGeometry(0.28, 0.06, 6, 12), c: DARK, p: [0, 1.35, 0.4], rx: -0.9 },
+      { g: () => new THREE.CylinderGeometry(0.38, 0.45, 0.9, 10), c: racer.accent, p: [0, 1.25, -0.25] }, // piloto
+      { g: () => new THREE.SphereGeometry(0.42, 14, 10), c: racer.skin, p: [0, 2.0, -0.2] },
+      { g: box(0.6, 0.14, 0.12), c: 0x111111, p: [0, 2.08, 0.18] },
+      { g: pipe, c: METAL, p: [-0.45, 0.6, -1.45] },
+      { g: pipe, c: METAL, p: [0.45, 0.6, -1.45] },
+    ])), vertexMat());
+    body.add(trim);
 
-    const chassis = new THREE.Mesh(geo('chassis', () => new THREE.BoxGeometry(1.8, 0.45, 2.7)), paint);
-    chassis.position.y = 0.55; body.add(chassis);
-    const nose = new THREE.Mesh(geo('nose', () => new THREE.BoxGeometry(1.3, 0.38, 0.9)), paint);
-    nose.position.set(0, 0.5, 1.6); body.add(nose);
-    const bumper = new THREE.Mesh(geo('bumper', () => new THREE.BoxGeometry(1.9, 0.25, 0.3)), accent);
-    bumper.position.set(0, 0.4, 2.05); body.add(bumper);
-    const side = new THREE.Mesh(geo('side', () => new THREE.BoxGeometry(2.1, 0.22, 1.4)), dark);
-    side.position.set(0, 0.45, 0); body.add(side);
-    const seat = new THREE.Mesh(geo('seat', () => new THREE.BoxGeometry(1.0, 0.9, 0.3)), dark);
-    seat.position.set(0, 1.1, -0.75); body.add(seat);
-    const spoilerPost = new THREE.Mesh(geo('spost', () => new THREE.BoxGeometry(0.15, 0.6, 0.15)), dark);
-    spoilerPost.position.set(0, 1.0, -1.3); body.add(spoilerPost);
-    const spoiler = new THREE.Mesh(geo('spoiler', () => new THREE.BoxGeometry(1.9, 0.12, 0.55)), accent);
-    spoiler.position.set(0, 1.3, -1.35); body.add(spoiler);
-    const wheelAnchor = new THREE.Mesh(geo('steer', () => new THREE.CylinderGeometry(0.06, 0.06, 0.6, 6)), dark);
-    wheelAnchor.position.set(0, 1.1, 0.55); wheelAnchor.rotation.x = -0.6; body.add(wheelAnchor);
-    const sw = new THREE.Mesh(geo('sw', () => new THREE.TorusGeometry(0.28, 0.06, 6, 12)), dark);
-    sw.position.set(0, 1.35, 0.4); sw.rotation.x = -0.9; body.add(sw);
-
-    // piloto
-    const torso = new THREE.Mesh(geo('torso', () => new THREE.CylinderGeometry(0.38, 0.45, 0.9, 10)), accent);
-    torso.position.set(0, 1.25, -0.25); body.add(torso);
-    const head = new THREE.Mesh(geo('head', () => new THREE.SphereGeometry(0.42, 14, 10)), lam(racer.skin));
-    head.position.set(0, 2.0, -0.2); body.add(head);
-    const helmet = new THREE.Mesh(geo('helmet', () => new THREE.SphereGeometry(0.47, 14, 10, 0, Math.PI * 2, 0, Math.PI / 1.9)), paint);
-    helmet.position.set(0, 2.05, -0.25); helmet.rotation.x = -0.25; body.add(helmet);
-    const visor = new THREE.Mesh(geo('visor', () => new THREE.BoxGeometry(0.6, 0.14, 0.12)), lam(0x111111));
-    visor.position.set(0, 2.08, 0.18); body.add(visor);
-
-    // rodas
-    const wheelGeo = geo('wheel', () => { const g = new THREE.CylinderGeometry(0.46, 0.46, 0.42, 14); g.rotateZ(Math.PI / 2); return g; });
-    const hubGeo = geo('hub', () => { const g = new THREE.CylinderGeometry(0.2, 0.2, 0.44, 8); g.rotateZ(Math.PI / 2); return g; });
+    // rodas (pneu + calota na mesma malha)
+    const wheelGeo = (key, scale) => geo(key, () => merge([
+      { g: () => new THREE.CylinderGeometry(0.46, 0.46, 0.42, 14).rotateZ(Math.PI / 2).scale(...scale), c: DARK },
+      { g: () => new THREE.CylinderGeometry(0.2, 0.2, 0.44, 8).rotateZ(Math.PI / 2), c: METAL },
+    ]));
     const wheels = [], steerers = [];
     for (const [x, z, front] of [[-1.05, 1.05, true], [1.05, 1.05, true], [-1.1, -0.95, false], [1.1, -0.95, false]]) {
       const steer = new THREE.Group(); steer.position.set(x, 0.46, z); body.add(steer);
-      const roll = new THREE.Group(); steer.add(roll);
-      const w = new THREE.Mesh(wheelGeo, dark); roll.add(w);
-      const h = new THREE.Mesh(hubGeo, metal); roll.add(h);
-      if (!front) { w.scale.set(1.15, 1.08, 1.08); }
+      const roll = new THREE.Mesh(front ? wheelGeo('wheelF', [1, 1, 1]) : wheelGeo('wheelR', [1.15, 1.08, 1.08]), vertexMat());
+      steer.add(roll);
       wheels.push(roll); if (front) steerers.push(steer);
     }
-    // escapamento + chamas
+    // chamas do turbo
     const flames = [];
     for (const x of [-0.45, 0.45]) {
-      const pipe = new THREE.Mesh(geo('pipe', () => { const g = new THREE.CylinderGeometry(0.13, 0.13, 0.5, 8); g.rotateX(Math.PI / 2); return g; }), metal);
-      pipe.position.set(x, 0.6, -1.45); body.add(pipe);
       const f = new THREE.Mesh(geo('flame', () => { const g = new THREE.ConeGeometry(0.22, 1.1, 8); g.rotateX(-Math.PI / 2); g.translate(0, 0, -0.55); return g; }), new THREE.MeshBasicMaterial({ color: 0xff9a1a, transparent: true, opacity: 0.85 }));
       f.position.set(x, 0.6, -1.7); f.visible = false; body.add(f);
       flames.push(f);
