@@ -20,8 +20,30 @@ const CHANGE_EVENT = "vinis:change";
 /** O que mudou. Sem `put` nem `del`, a tela relê a lista inteira do banco. */
 type Change = { store: "records" | "turntables"; put?: VinylRecord[]; del?: string };
 
-function notify(change: Change) {
+function tellScreens(change: Change) {
   window.dispatchEvent(new CustomEvent<Change>(CHANGE_EVENT, { detail: change }));
+}
+
+// Outras abas do app: recebem só o aviso e releem do banco. Aba escondida espera voltar à frente.
+const otherTabs =
+  typeof window !== "undefined" && "BroadcastChannel" in window ? new BroadcastChannel("vinis") : null;
+if (otherTabs) {
+  const pending = new Set<Change["store"]>();
+  const flush = () => {
+    if (document.visibilityState !== "visible") return;
+    for (const store of pending) tellScreens({ store });
+    pending.clear();
+  };
+  otherTabs.onmessage = (event: MessageEvent<Change["store"]>) => {
+    pending.add(event.data);
+    flush();
+  };
+  document.addEventListener("visibilitychange", flush);
+}
+
+function notify(change: Change) {
+  tellScreens(change);
+  otherTabs?.postMessage(change.store);
 }
 
 /** Aplica a mudança na lista já carregada. Os outros discos continuam sendo os mesmos objetos. */
