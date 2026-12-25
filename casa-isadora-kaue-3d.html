@@ -78,6 +78,10 @@ import * as BGU from 'three/addons/utils/BufferGeometryUtils.js';
 import {Reflector} from 'three/addons/objects/Reflector.js';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 
+// Luz apagada ou fora do alcance soma zero no pixel: o shader pula a conta dela. A imagem não muda.
+{ const C=THREE.ShaderChunk, k='lights_fragment_begin', chama='RE_Direct( directLight', p=C[k].split(chama), pula='if ( directLight.visible ) ';
+  C[k]=(p[0]+pula+chama+p[1]+pula+chama+p.slice(2).join(chama)) // 1ª chamada = pontuais, 2ª = spots, 3ª = sol (fica igual)
+    .replace('RE_Direct_RectArea( rectAreaLight','if ( rectAreaLight.color != vec3( 0.0 ) ) RE_Direct_RectArea( rectAreaLight'); }
 const A = JSON.parse(document.getElementById('assets').textContent);
 // Eixos: x = profundidade do lote a partir da rua (0 = alinhamento) · z = largura (0 = divisa lote 13, 10 = divisa lote 11) · y = altura
 const renderer = new THREE.WebGLRenderer({antialias:true, powerPreference:'high-performance'});
@@ -357,7 +361,7 @@ function setZone(z){ if(z===curZone) return; curZone=z; const used={spot:0,rect:
     l.color.set(s.c); l.intensity=s.i*(k==='ext'?1:mult); l.position.set(s.x,s.y,s.z);
     if(s.t==='spot'){ l.target.position.set(s.tx,s.ty,s.tz); l.target.updateMatrixWorld(); l.angle=s.ang; l.penumbra=s.pen; l.distance=s.dist; }
     else if(s.t==='rect'){ l.width=s.w; l.height=s.d; l.lookAt(s.x,0,s.z); } else l.distance=s.d; }
-  for(const t in POOL) POOL[t].forEach((l,i)=>{ if(i>=used[t]) l.intensity=0; }); }
+  for(const t in POOL) POOL[t].forEach((l,i)=>{ if(i>=used[t]||(t==='rect'&&QL==='leve')) l.intensity=0; }); } // no leve os painéis ficam apagados, não invisíveis: mudar a quantidade de luzes recompilaria os shaders
 
 // ======================= NÍVEIS =======================
 const GL=.13, FL=.45, CS=FL+3.55, SAN=FL+3.40, CW=FL+2.95, SANW=FL+2.80, CG=FL+2.75;
@@ -1039,7 +1043,7 @@ function updateEnv(){ const r = (mode==='orbit'||(mode==='anim'&&camera.position
   const rk=r&&r[0]; for(const m of MIRRORS) m.r.visible = Q[QL].mir && rk===m.room && !today;
   setZone(today? 'none' : (rk && ZMAP[rk]) || (night? 'ext' : 'none')); const inside = !!(r && INSIDE.has(r[0]) && !today && !roofOff);
   const st=inside+'|'+night; if(st===envState) return; envState=st;
-  const lite=QL==='leve'; POOL.rect.forEach(l=>l.visible=!lite);
+  const lite=QL==='leve';
   scene.environmentIntensity = inside? (lite?.55:.28) : (night? .2 : 1.0); hemi.intensity = inside? .06 : (night? .06 : .45);
   renderer.toneMappingExposure = inside? 1.0 : (night? 1.1 : .58); }
 function updateRoomTag(){ let name; if(mode==='orbit'||(mode==='anim'&&camera.position.y>7)) name='Visão aérea'; else { const r=roomAt(camera.position); name=r?r[1]:'Área externa'; if(r&&r[0]&&A.renders[r[0]]&&r[0]!==galRoom&&mode==='walk') showGallery(r[0],false); }
@@ -1061,7 +1065,7 @@ function applyNight(){ scene.environment=night?envNight:envDay; sky.visible=!nig
 $('bNight').onclick=()=>{ night=!night; applyNight(); };
 $('bToday').onclick=()=>{ today=!today; G.house.visible=!today; G.roof.visible=G.ceil.visible=!today&&!roofOff; G.today.visible=today; updateLights(); renderer.shadowMap.needsUpdate=true;
   $('bToday').classList.toggle('on',today); $('bToday').textContent=today?'Casa pronta':'Terreno hoje'; if(today){ enterOrbit([-15.5,2.2,5.1],[2,2.6,5.0]); setButtons('bRua'); } };
-function setQ(q){ QL=q; HQ=Q[q].post; renderer.setPixelRatio(Q[q].dpr); onResize(); $('bQ').textContent='Qualidade: '+{leve:'leve',media:'média',alta:'alta'}[q]; $('bQ').classList.toggle('on',q==='alta'); envState=''; }
+function setQ(q){ QL=q; HQ=Q[q].post; renderer.setPixelRatio(Q[q].dpr); onResize(); $('bQ').textContent='Qualidade: '+{leve:'leve',media:'média',alta:'alta'}[q]; $('bQ').classList.toggle('on',q==='alta'); envState=curZone=''; }
 $('bQ').onclick=()=>setQ({leve:'media',media:'alta',alta:'leve'}[QL]);
 function toast(t){ const el=$('toast'); el.textContent=t; el.style.display='block'; clearTimeout(el._t); el._t=setTimeout(()=>el.style.display='none',4500); }
 // ajuste automático: se o computador não sustentar ~30 fps, baixa um nível
