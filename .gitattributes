@@ -1,0 +1,2 @@
+# biblioteca pronta: não mostrar diff nem contar como código do projeto
+kart/lib/*.min.js -diff linguist-vendored
