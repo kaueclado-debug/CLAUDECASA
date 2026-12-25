@@ -489,6 +489,14 @@ textarea.field {
   gap: 28px clamp(14px, 2vw, 24px);
 }
 
+/* Entre blocos da mesma letra, o mesmo espaço de uma fileira para a outra. */
+.shelf-grid + .shelf-grid,
+.shelf-grid + .shelf-wait,
+.shelf-wait + .shelf-grid,
+.shelf-wait + .shelf-wait {
+  margin-top: 28px;
+}
+
 @media (max-width: 520px) {
   .shelf-grid {
     --min: 140px;

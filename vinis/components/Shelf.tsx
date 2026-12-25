@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   DndContext,
   KeyboardSensor,
@@ -125,6 +125,80 @@ function FavoritesSorter({ favorites, onDone }: { favorites: VinylRecord[]; onDo
   );
 }
 
+/** Divisível por 1 a 6 colunas (o máximo da estante): a última fileira de cada bloco nunca fica pela metade. */
+const BLOCK = 60;
+/** Até este tamanho a estante inteira é montada em segundo plano; acima, só o que chega perto da tela. */
+const FILL_ALL = 600;
+
+/**
+ * Montar milhares de capas de uma vez trava a tela por segundos. Os blocos fora da vista começam como
+ * espaço vazio do mesmo tamanho e são montados ao chegar perto da tela (ou, em coleção menor, também um por vez em segundo plano).
+ */
+function createQueue() {
+  const waiting = new Map<Element, () => void>();
+  const background = new Set<Element>();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let observer: IntersectionObserver | undefined;
+  const show = (el: Element) => {
+    const reveal = waiting.get(el);
+    forget(el);
+    reveal?.();
+  };
+  const forget = (el: Element) => {
+    waiting.delete(el);
+    background.delete(el);
+    observer?.unobserve(el);
+  };
+  const work = () => {
+    timer = undefined;
+    const next = background.values().next();
+    if (!next.done) startTransition(() => show(next.value));
+    if (background.size) timer = setTimeout(work, 100);
+  };
+  return (el: Element, reveal: () => void, fill: boolean) => {
+    observer ??= new IntersectionObserver((list) => list.forEach((e) => e.isIntersecting && show(e.target)), {
+      rootMargin: "1200px 0px",
+    });
+    waiting.set(el, reveal);
+    observer.observe(el);
+    if (fill) {
+      background.add(el);
+      timer ??= setTimeout(work, 500);
+    }
+    return () => forget(el);
+  };
+}
+
+type Size = { columns: number; row: number; gap: number };
+
+function Block({ records, now, fill, size, queue, onFavorite }: {
+  records: VinylRecord[];
+  now: boolean;
+  fill: boolean;
+  size: Size;
+  queue: ReturnType<typeof createQueue>;
+  onFavorite: (record: VinylRecord) => void;
+}) {
+  const [shown, setShown] = useState(now);
+  const ref = useRef<HTMLDivElement>(null);
+  const visible = shown || now;
+  useEffect(() => {
+    if (!visible && ref.current) return queue(ref.current, () => setShown(true), fill);
+  }, [visible, queue, fill]);
+
+  if (!visible) {
+    const rows = Math.ceil(records.length / size.columns);
+    return <div ref={ref} className="shelf-wait" style={{ height: rows * (size.row + size.gap) - size.gap }} />;
+  }
+  return (
+    <div className="shelf-grid">
+      {records.map((r) => (
+        <Tile key={r.id} record={r} onFavorite={onFavorite} />
+      ))}
+    </div>
+  );
+}
+
 type Props = {
   records: VinylRecord[];
   emptyState: React.ReactNode;
@@ -137,6 +211,28 @@ export default function Shelf({ records, emptyState, searchLabel }: Props) {
 
   const visible = useMemo(() => records.filter((r) => matchesQuery(r, query)), [records, query]);
   const shelf = useMemo(() => arrangeShelf(visible), [visible]);
+
+  // Tamanho real de uma fileira, medido na primeira capa, para reservar o espaço exato dos blocos vazios.
+  const [queue] = useState(createQueue);
+  const [size, setSize] = useState<Size>({ columns: 2, row: 240, gap: 28 });
+  const shelfRef = useRef<HTMLDivElement>(null);
+  const hasTiles = visible.length > 0 && !sorting;
+  useLayoutEffect(() => {
+    const root = shelfRef.current;
+    if (!root || !hasTiles) return;
+    const measure = () => {
+      const grid = root.querySelector(".shelf-grid");
+      const first = grid?.firstElementChild;
+      if (!grid || !first) return;
+      const css = getComputedStyle(grid);
+      const next = { columns: css.gridTemplateColumns.split(" ").length, row: first.getBoundingClientRect().height, gap: parseFloat(css.rowGap) };
+      setSize((old) => (old.columns === next.columns && old.row === next.row && old.gap === next.gap ? old : next));
+    };
+    measure();
+    const watcher = new ResizeObserver(measure);
+    watcher.observe(root);
+    return () => watcher.disconnect();
+  }, [hasTiles]);
 
   const latest = useRef(records);
   useEffect(() => {
@@ -160,6 +256,17 @@ export default function Shelf({ records, emptyState, searchLabel }: Props) {
   }
 
   const letters = shelf.sections.map((s) => s.letter);
+
+  let before = 0; // capas acima do bloco: os do começo são montados já
+  const blocks = (list: VinylRecord[]) => {
+    const out: React.ReactNode[] = [];
+    for (let i = 0; i < list.length; i += BLOCK) {
+      const part = list.slice(i, i + BLOCK);
+      out.push(<Block key={i} records={part} now={before < BLOCK / 2} fill={visible.length <= FILL_ALL} size={size} queue={queue} onFavorite={onFavorite} />);
+      before += part.length;
+    }
+    return out;
+  };
 
   return (
     <>
@@ -202,7 +309,7 @@ export default function Shelf({ records, emptyState, searchLabel }: Props) {
         </p>
       )}
 
-      <div className="shelf">
+      <div className="shelf" ref={shelfRef}>
         {shelf.favorites.length > 0 && (
           <section aria-labelledby="sec-fav">
             <div className="divider divider-fav">
@@ -211,11 +318,7 @@ export default function Shelf({ records, emptyState, searchLabel }: Props) {
               </span>
               <span className="divider-count">{shelf.favorites.length}</span>
             </div>
-            <div className="shelf-grid">
-              {shelf.favorites.map((r) => (
-                <Tile key={r.id} record={r} onFavorite={onFavorite} />
-              ))}
-            </div>
+            {blocks(shelf.favorites)}
           </section>
         )}
 
@@ -225,11 +328,7 @@ export default function Shelf({ records, emptyState, searchLabel }: Props) {
               <span className="divider-tab">{section.letter}</span>
               <span className="divider-count">{section.records.length}</span>
             </div>
-            <div className="shelf-grid">
-              {section.records.map((r) => (
-                <Tile key={r.id} record={r} onFavorite={onFavorite} />
-              ))}
-            </div>
+            {blocks(section.records)}
           </section>
         ))}
       </div>
