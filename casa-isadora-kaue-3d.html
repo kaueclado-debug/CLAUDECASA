@@ -1072,11 +1072,25 @@ applyNight();
 
 // ======================= LOOP =======================
 const clock=new THREE.Clock();
+// Desenha só quando algo mudou. A cena é estática: se a câmera não se mexeu e ninguém tocou em nada, a imagem anterior continua valendo.
+// Qualquer mudança visual nova que não venha da câmera nem de clique/tecla precisa chamar invalidate().
+let drawUntil=0, pending=true, drewLast=false; const camLast=new Float64Array(32);
+function invalidate(ms=400){ pending=true; drawUntil=Math.max(drawUntil,performance.now()+ms); }
+function camMoved(){ camera.updateMatrixWorld(); const a=camera.matrixWorld.elements, b=camera.projectionMatrix.elements; let moved=false;
+  for(let i=0;i<16;i++){ if(Math.abs(camLast[i]-a[i])>1e-6||Math.abs(camLast[i+16]-b[i])>1e-6) moved=true; camLast[i]=a[i]; camLast[i+16]=b[i]; } return moved; }
+for(const ev of ['click','change','keydown']) addEventListener(ev,()=>invalidate(),true);
+document.addEventListener('visibilitychange',()=>invalidate());
+renderer.domElement.addEventListener('webglcontextrestored',()=>{ renderer.shadowMap.needsUpdate=true; invalidate(); });
+THREE.DefaultLoadingManager.onProgress=()=>invalidate(); THREE.DefaultLoadingManager.onLoad=()=>invalidate(); // texturas que chegam depois do 1º quadro
 function frame(){ const dt=Math.min(clock.getDelta(),.05);
   if(mode==='anim'&&anim){ anim.t+=dt/anim.dur; const k=ease(Math.min(anim.t,1)); camera.position.lerpVectors(anim.p0,anim.p1,k); camera.lookAt(new THREE.Vector3().lerpVectors(anim.q0,anim.q1,k)); if(anim.t>=1){ const f=anim.then; anim=null; f&&f(); } }
   else if(mode==='orbit') orbit.update(); else if(mode==='walk') updateWalk(dt); else if(mode==='tour'&&tour) updateTour(dt);
-  updateRoomTag(); updateEnv(); perfCheck(dt); if(HQ) composer.render(); else renderer.render(scene,camera); requestAnimationFrame(frame); }
-function onResize(){ camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth,innerHeight); composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(innerWidth,innerHeight); }
+  updateRoomTag(); updateEnv();
+  // perf.done: até terminar o teste de velocidade, desenha todo quadro, senão a qualidade automática mediria quadros vazios
+  const draw=camMoved()||pending||!perf.done||performance.now()<drawUntil; pending=false;
+  if(draw){ if(drewLast) perfCheck(dt); if(HQ) composer.render(); else renderer.render(scene,camera); }
+  drewLast=draw; requestAnimationFrame(frame); }
+function onResize(){ camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth,innerHeight); composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(innerWidth,innerHeight); invalidate(); }
 addEventListener('resize',onResize);
 renderer.shadowMap.needsUpdate=true; document.getElementById('load').remove(); frame();
 window.__dbg={scene,camera,G,colliders,enterWalk,enterOrbit,renderer,THREE,M,MIRRORS,
